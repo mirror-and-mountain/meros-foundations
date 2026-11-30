@@ -36,6 +36,9 @@ class TestCommand extends Command
      * [--filter=<pattern>]
      * : PHPUnit test-name filter.
      *
+     * @param string[] $args Positional arguments.
+     * @param array<string, mixed> $assoc Named arguments.
+     * @return void
      * @subcommand run
      */
     public function run(array $args, array $assoc): void
@@ -61,17 +64,8 @@ class TestCommand extends Command
             \WP_CLI::error("No {$suite} configuration exists in {$path}.");
         }
         $shared = $this->app->basePath('tools/testing');
-        $runner = $shared . '/vendor/bin/phpunit';
-        $usesSharedRunner = is_file($runner);
-        if (!$usesSharedRunner) {
-            $runner = $path . '/vendor/bin/phpunit';
-            if (!is_file($runner)) {
-                $runner = $this->app->basePath('vendor/bin/phpunit');
-            }
-        }
-        if (!is_file($runner)) {
-            \WP_CLI::error('Install PHPUnit development dependencies in the selected repository, active theme or tools/testing workspace runner.');
-        }
+        $runner = $this->runner($path);
+        $usesSharedRunner = $runner === $shared . '/vendor/bin/phpunit';
         $command = [PHP_BINARY, $runner, '-c', $config, '--testdox'];
         if ($usesSharedRunner) {
             $bootstrap = $shared . ($suite === 'unit' ? '/bootstrap.php' : '/bootstrap-integration.php');
@@ -85,7 +79,41 @@ class TestCommand extends Command
             $command[] = '--filter';
             $command[] = $assoc['filter'];
         }
-        $process = new Process($command, $path);
+        $this->execute($command, $path);
+    }
+
+    /**
+     * Find a shared, repository or theme PHPUnit executable.
+     *
+     * @param string $path Selected repository root.
+     * @return string
+     */
+    protected function runner(string $path): string
+    {
+        foreach ([
+            $this->app->basePath('tools/testing/vendor/bin/phpunit'),
+            $path . '/vendor/bin/phpunit',
+            $this->app->basePath('vendor/bin/phpunit'),
+        ] as $runner) {
+            if (is_file($runner)) {
+                return $runner;
+            }
+        }
+        \WP_CLI::error('Install PHPUnit development dependencies in the selected repository, active theme or tools/testing workspace runner.');
+        throw new \LogicException('WP-CLI returned after reporting a fatal command error.');
+    }
+
+    /**
+     * Stream PHPUnit output and propagate its exit status.
+     *
+     * @param string[] $command Process arguments without shell interpolation.
+     * @param string $path Working directory.
+     * @param array<string, string|false> $environment Child environment overrides.
+     * @return void
+     */
+    protected function execute(array $command, string $path, array $environment = []): void
+    {
+        $process = new Process($command, $path, $environment);
         $process->setTimeout(null);
         $status = $process->run(function ($type, $output): void {
             echo $output;

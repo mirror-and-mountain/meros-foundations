@@ -41,12 +41,30 @@ abstract class WordPressTestCase extends \WP_UnitTestCase
         $this->app = $this->createApplication();
     }
 
+    /**
+     * Configure and boot an application against the dedicated WordPress database.
+     *
+     * @param string[] $providers Additional service providers.
+     * @return Application
+     */
     protected function createApplication(array $providers = []): Application
     {
+        $this->prepareApplication();
+        $app = $this->app = Foundations::create($this->directory, $providers, wordpressRouting: false);
+        $app->usePaths(['environment' => $this->directory]);
+        $app->make(\Illuminate\Contracts\Http\Kernel::class)->bootstrap();
+        return $app;
+    }
+
+    /**
+     * Write isolated application and database configuration before any provider boots.
+     *
+     * @return void
+     */
+    protected function prepareApplication(): void
+    {
         $this->files->ensureDirectoryExists($this->directory . '/config');
-        $this->files->put($this->directory . '/config/app.php', '<?php return ' . var_export([
-            'key' => 'base64:' . base64_encode(str_repeat('t', 32)),
-        ], true) . ';');
+        $this->files->put($this->directory . '/config/app.php', '<?php return ' . var_export($this->applicationConfiguration(), true) . ';');
         $host = wp_parse_url('mysql://' . DB_HOST);
         if (!is_array($host) || empty($host['host'])) {
             throw new RuntimeException('MEROS_TEST_DB_HOST must be a TCP hostname, optionally followed by a port.');
@@ -61,10 +79,16 @@ abstract class WordPressTestCase extends \WP_UnitTestCase
                 ]
             )],
         ], true) . ';');
-        $app = $this->app = Foundations::create($this->directory, $providers, wordpressRouting: false);
-        $app->usePaths(['environment' => $this->directory]);
-        $app->make(\Illuminate\Contracts\Http\Kernel::class)->bootstrap();
-        return $app;
+    }
+
+    /**
+     * Supply isolated application configuration, overridable by consuming suites.
+     *
+     * @return array<string, mixed>
+     */
+    protected function applicationConfiguration(): array
+    {
+        return ['key' => 'base64:' . base64_encode(str_repeat('t', 32))];
     }
 
     /** Register unprefixed names of custom tables this test creates outside WP's transaction. */
@@ -76,6 +100,11 @@ abstract class WordPressTestCase extends \WP_UnitTestCase
         $this->tablesToDrop[] = $name;
     }
 
+    /**
+     * Release WordPress transactions before dropping fixture tables through Laravel.
+     *
+     * @return void
+     */
     public function tear_down(): void
     {
         try {
@@ -87,6 +116,11 @@ abstract class WordPressTestCase extends \WP_UnitTestCase
                 $schema = $this->app['db']->connection()->getSchemaBuilder();
                 if ($this->app['db']->connection()->getTablePrefix() !== 'wptests_') {
                     throw new RuntimeException('Refusing cleanup outside the WordPress test table prefix.');
+                }
+                // WordPress reads can hold metadata locks against Laravel's separate DDL connection.
+                global $wpdb;
+                if ($wpdb->query('ROLLBACK') === false) {
+                    throw new RuntimeException('Could not roll back the WordPress test transaction: ' . $wpdb->last_error);
                 }
                 $schema->disableForeignKeyConstraints();
                 try {

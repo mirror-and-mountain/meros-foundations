@@ -25,7 +25,7 @@ final class WordPressBootstrapTest extends TestCase
         try {
             $this->expectException(RuntimeException::class);
             $this->expectExceptionMessage('dedicated database ending in _tests');
-            require dirname(__DIR__, 2) . '/src/Testing/wp-tests-config.php';
+            require dirname(__DIR__, 2) . '/src/testing/wp-tests-config.php';
         } finally {
             putenv($original === false ? 'MEROS_TEST_DB_NAME' : 'MEROS_TEST_DB_NAME=' . $original);
         }

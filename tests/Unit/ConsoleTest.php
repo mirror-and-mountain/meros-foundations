@@ -66,6 +66,24 @@ final class ConsoleTest extends TestCase
         $this->assertFileDoesNotExist($app->getCachedPackagesPath());
     }
 
+    /**
+     * Allow packages to extend a command only after its core registration exists.
+     *
+     * @return void
+     */
+    public function test_core_commands_exist_before_package_cli_extensions_register(): void
+    {
+        defined('WP_CLI') || define('WP_CLI', true);
+        $app = $this->createApplication();
+        add_action('meros_cli_registered', function ($registeredApp) use ($app): void {
+            $this->assertSame($app, $registeredApp);
+            $this->assertArrayHasKey('meros:test', \WP_CLI::$commands);
+            \WP_CLI::add_command('meros:test fixture', static function (): void {});
+        });
+        Cli::register($app);
+        $this->assertArrayHasKey('meros:test fixture', \WP_CLI::$commands);
+    }
+
     public function test_vendor_publishing_limits_destinations_to_config(): void
     {
         $app = $this->createApplication();

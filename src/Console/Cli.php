@@ -7,6 +7,12 @@ use MM\Meros\Foundations\Application;
 /** Registers Meros CLI help and the `wp meros:*` housekeeping commands. */
 final class Cli
 {
+    /**
+     * Register core commands before notifying packages that CLI extensions can be added.
+     *
+     * @param Application $app Booted application.
+     * @return void
+     */
     public static function register(Application $app): void
     {
         if (!defined('WP_CLI') || !WP_CLI) {
@@ -27,5 +33,7 @@ final class Cli
         ] as $name => $class) {
             \WP_CLI::add_command($name, new $class($app));
         }
+
+        do_action('meros_cli_registered', $app);
     }
 }
